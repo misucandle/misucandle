@@ -30,9 +30,25 @@ export default defineConfig({
               S,
               context,
             }),
+            S.listItem()
+              .title("Portfolio")
+              .id("portfolio")
+              .child(
+                S.document().schemaType("portfolio").documentId("portfolio"),
+              ),
+            S.listItem()
+              .title("Thông tin liên hệ")
+              .id("contact")
+              .child(S.document().schemaType("contact").documentId("contact")),
           ]),
     }),
     visionTool(),
   ],
   schema: { types: schemaTypes },
+  document: {
+    newDocumentOptions: (prev, { creationContext }) =>
+      creationContext.type === "global"
+        ? prev.filter((t) => !["portfolio", "contact"].includes(t.templateId))
+        : prev,
+  },
 });

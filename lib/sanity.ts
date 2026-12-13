@@ -1,5 +1,11 @@
 import { createClient } from "next-sanity";
 import { cacheLife, cacheTag } from "next/cache";
+import {
+  buildContact,
+  CONTACT_DEFAULTS,
+  type ContactData,
+  type ContactInput,
+} from "./contact";
 
 const projectId = process.env.NEXT_PUBLIC_SANITY_PROJECT_ID;
 const dataset = process.env.NEXT_PUBLIC_SANITY_DATASET;
@@ -103,3 +109,92 @@ export function getImages(p: Product): ProductImage[] {
 }
 
 export const getPrimaryImage = (p: Product) => getImages(p)[0] ?? null;
+
+export type PortfolioImage = {
+  url: string;
+  alt: string;
+  caption?: string | null;
+  position?: string;
+};
+
+const toPosition = (h?: { x: number; y: number } | null) =>
+  h ? `${(h.x * 100).toFixed(1)}% ${(h.y * 100).toFixed(1)}%` : undefined;
+
+const PORTFOLIO_QUERY = `*[_type == "portfolio"][0]{
+  introTitle,
+  introText,
+  "introImage": introImage{ "url": asset->url, alt, hotspot },
+  "images": images[defined(asset)]{ "url": asset->url, alt, caption, hotspot }
+}`;
+
+type Hotspot = { x: number; y: number } | null;
+
+type PortfolioRaw = {
+  introTitle?: string | null;
+  introText?: string | null;
+  introImage?: {
+    url?: string | null;
+    alt?: string | null;
+    hotspot?: Hotspot;
+  } | null;
+  images?:
+    | {
+        url: string;
+        alt?: string | null;
+        caption?: string | null;
+        hotspot?: Hotspot;
+      }[]
+    | null;
+} | null;
+
+export type PortfolioData = {
+  intro: {
+    title: string | null;
+    text: string | null;
+    image: { url: string; alt: string; position?: string } | null;
+  };
+  images: PortfolioImage[];
+};
+
+export async function getPortfolio(): Promise<PortfolioData> {
+  "use cache";
+  cacheTag("sanity");
+  if (process.env.NODE_ENV === "development") cacheLife("seconds");
+  else cacheLife("hours");
+
+  const raw = await client.fetch<PortfolioRaw>(PORTFOLIO_QUERY);
+  const title = raw?.introTitle?.trim() || null;
+  const img = raw?.introImage;
+
+  return {
+    intro: {
+      title,
+      text: raw?.introText?.trim() || null,
+      image: img?.url
+        ? {
+            url: img.url,
+            alt: img.alt || title || "Misu Candle",
+            position: toPosition(img.hotspot),
+          }
+        : null,
+    },
+    images: (raw?.images ?? []).map((r) => ({
+      url: r.url,
+      alt: r.alt || r.caption || "Misu Candle portfolio",
+      caption: r.caption,
+      position: toPosition(r.hotspot),
+    })),
+  };
+}
+const CONTACT_QUERY = `*[_type == "contact"][0]{ intro, phone, address, instagramUrl, facebookUrl }`;
+
+export async function getContact(): Promise<ContactData> {
+  "use cache";
+  cacheTag("sanity");
+  if (process.env.NODE_ENV === "development") cacheLife("seconds");
+  else cacheLife("hours");
+
+  const raw = await client.fetch<ContactInput | null>(CONTACT_QUERY);
+  // Chưa có document thì dùng placeholder; có document rồi thì ô trống = ẩn dòng đó
+  return buildContact(raw ?? CONTACT_DEFAULTS);
+}
