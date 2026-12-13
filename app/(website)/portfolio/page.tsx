@@ -65,7 +65,7 @@ async function PortfolioContent() {
           {images.map((img, i) => (
             <figure
               key={img.url + i}
-              className="group relative aspect-[4/5] overflow-hidden bg-neutral-100"
+              className="group relative aspect-4/5 overflow-hidden bg-neutral-100"
             >
               <Image
                 src={optimizeImage(img.url, 800)}
