@@ -1,5 +1,11 @@
 import { createClient } from "next-sanity";
 import { cacheLife, cacheTag } from "next/cache";
+import {
+  buildContact,
+  CONTACT_DEFAULTS,
+  type ContactData,
+  type ContactInput,
+} from "./contact";
 
 const projectId = process.env.NEXT_PUBLIC_SANITY_PROJECT_ID;
 const dataset = process.env.NEXT_PUBLIC_SANITY_DATASET;
@@ -33,13 +39,7 @@ export type Product = {
   notes?: string | null;
   description?: string | null;
   category?: { title: string; slug: string; orderRank?: string | null } | null;
-  gallery?:
-    | {
-        url: string;
-        alt?: string | null;
-        hotspot?: { x: number; y: number } | null;
-      }[]
-    | null;
+  gallery?: { url: string; alt?: string | null }[] | null;
   imageUrl?: string | null; // ảnh cũ (field image / imageUrl)
 };
 
@@ -47,7 +47,7 @@ const FIELDS = `
   _id, sku, name, "slug": slug.current, price, status,quantity,
   notes, description,
   "category": category->{title, "slug": slug.current, orderRank},
-  "gallery": gallery[defined(asset)]{ "url": asset->url, alt, hotspot },
+  "gallery": gallery[defined(asset)]{ "url": asset->url, alt },
   "imageUrl": coalesce(image.asset->url, imageUrl)
 `;
 
@@ -73,7 +73,7 @@ export function stockLabel(p: Product): string {
     case "out_of_stock":
       return "Hết hàng";
     default:
-      return p.quantity != null ? `Số lượng: ${p.quantity}` : "Còn hàng";
+      return p.quantity != null ? `Còn ${p.quantity}` : "Còn hàng";
   }
 }
 
@@ -96,17 +96,11 @@ export async function getProduct(slug: string) {
   return client.fetch<Product | null>(PRODUCT_BY_SLUG_QUERY, { slug });
 }
 
-export type ProductImage = { url: string; alt: string; position?: string };
+export type ProductImage = { url: string; alt: string };
 export function getImages(p: Product): ProductImage[] {
-  const result: ProductImage[] = (p.gallery ?? [])
+  const result = (p.gallery ?? [])
     .filter((g) => g.url)
-    .map((g) => ({
-      url: g.url,
-      alt: g.alt || p.name,
-      position: g.hotspot
-        ? `${(g.hotspot.x * 100).toFixed(1)}% ${(g.hotspot.y * 100).toFixed(1)}%`
-        : undefined,
-    }));
+    .map((g) => ({ url: g.url, alt: g.alt || p.name }));
 
   if (result.length === 0 && p.imageUrl) {
     result.push({ url: p.imageUrl, alt: p.name });
@@ -116,8 +110,91 @@ export function getImages(p: Product): ProductImage[] {
 
 export const getPrimaryImage = (p: Product) => getImages(p)[0] ?? null;
 
-// get the second image, or get the 1st one
-export const getPortfolioImage = (p: Product) => {
-  const imgs = getImages(p);
-  return imgs[1] ?? imgs[0] ?? null;
+export type PortfolioImage = {
+  url: string;
+  alt: string;
+  caption?: string | null;
+  position?: string;
 };
+
+const toPosition = (h?: { x: number; y: number } | null) =>
+  h ? `${(h.x * 100).toFixed(1)}% ${(h.y * 100).toFixed(1)}%` : undefined;
+
+const PORTFOLIO_QUERY = `*[_type == "portfolio"][0]{
+  introTitle,
+  introText,
+  "introImage": introImage{ "url": asset->url, alt, hotspot },
+  "images": images[defined(asset)]{ "url": asset->url, alt, caption, hotspot }
+}`;
+
+type Hotspot = { x: number; y: number } | null;
+
+type PortfolioRaw = {
+  introTitle?: string | null;
+  introText?: string | null;
+  introImage?: {
+    url?: string | null;
+    alt?: string | null;
+    hotspot?: Hotspot;
+  } | null;
+  images?:
+    | {
+        url: string;
+        alt?: string | null;
+        caption?: string | null;
+        hotspot?: Hotspot;
+      }[]
+    | null;
+} | null;
+
+export type PortfolioData = {
+  intro: {
+    title: string | null;
+    text: string | null;
+    image: { url: string; alt: string; position?: string } | null;
+  };
+  images: PortfolioImage[];
+};
+
+export async function getPortfolio(): Promise<PortfolioData> {
+  "use cache";
+  cacheTag("sanity");
+  if (process.env.NODE_ENV === "development") cacheLife("seconds");
+  else cacheLife("hours");
+
+  const raw = await client.fetch<PortfolioRaw>(PORTFOLIO_QUERY);
+  const title = raw?.introTitle?.trim() || null;
+  const img = raw?.introImage;
+
+  return {
+    intro: {
+      title,
+      text: raw?.introText?.trim() || null,
+      image: img?.url
+        ? {
+            url: img.url,
+            alt: img.alt || title || "Misu Candle",
+            position: toPosition(img.hotspot),
+          }
+        : null,
+    },
+    images: (raw?.images ?? []).map((r) => ({
+      url: r.url,
+      alt: r.alt || r.caption || "Misu Candle portfolio",
+      caption: r.caption,
+      position: toPosition(r.hotspot),
+    })),
+  };
+}
+const CONTACT_QUERY = `*[_type == "contact"][0]{ intro, phone, address, instagramUrl, facebookUrl }`;
+
+export async function getContact(): Promise<ContactData> {
+  "use cache";
+  cacheTag("sanity");
+  if (process.env.NODE_ENV === "development") cacheLife("seconds");
+  else cacheLife("hours");
+
+  const raw = await client.fetch<ContactInput | null>(CONTACT_QUERY);
+  // Chưa có document thì dùng placeholder; có document rồi thì ô trống = ẩn dòng đó
+  return buildContact(raw ?? CONTACT_DEFAULTS);
+}
