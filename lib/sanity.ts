@@ -39,13 +39,7 @@ export type Product = {
   notes?: string | null;
   description?: string | null;
   category?: { title: string; slug: string; orderRank?: string | null } | null;
-  gallery?:
-    | {
-        url: string;
-        alt?: string | null;
-        hotspot?: { x: number; y: number } | null;
-      }[]
-    | null;
+  gallery?: { url: string; alt?: string | null }[] | null;
   imageUrl?: string | null; // ảnh cũ (field image / imageUrl)
 };
 
@@ -53,7 +47,7 @@ const FIELDS = `
   _id, sku, name, "slug": slug.current, price, status,quantity,
   notes, description,
   "category": category->{title, "slug": slug.current, orderRank},
-  "gallery": gallery[defined(asset)]{ "url": asset->url, alt, hotspot },
+  "gallery": gallery[defined(asset)]{ "url": asset->url, alt },
   "imageUrl": coalesce(image.asset->url, imageUrl)
 `;
 
@@ -79,7 +73,7 @@ export function stockLabel(p: Product): string {
     case "out_of_stock":
       return "Hết hàng";
     default:
-      return p.quantity != null ? `Số lượng: ${p.quantity}` : "Còn hàng";
+      return p.quantity != null ? `Còn ${p.quantity}` : "Còn hàng";
   }
 }
 
@@ -102,17 +96,11 @@ export async function getProduct(slug: string) {
   return client.fetch<Product | null>(PRODUCT_BY_SLUG_QUERY, { slug });
 }
 
-export type ProductImage = { url: string; alt: string; position?: string };
+export type ProductImage = { url: string; alt: string };
 export function getImages(p: Product): ProductImage[] {
-  const result: ProductImage[] = (p.gallery ?? [])
+  const result = (p.gallery ?? [])
     .filter((g) => g.url)
-    .map((g) => ({
-      url: g.url,
-      alt: g.alt || p.name,
-      position: g.hotspot
-        ? `${(g.hotspot.x * 100).toFixed(1)}% ${(g.hotspot.y * 100).toFixed(1)}%`
-        : undefined,
-    }));
+    .map((g) => ({ url: g.url, alt: g.alt || p.name }));
 
   if (result.length === 0 && p.imageUrl) {
     result.push({ url: p.imageUrl, alt: p.name });
